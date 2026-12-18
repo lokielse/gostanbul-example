@@ -1,0 +1,62 @@
+# Unit + integration coverage, merged into one gostanbul report.
+# Pull requests: the report is attached to the run as an artifact.
+# main: the report is published to GitHub Pages
+#   (Settings → Pages → Source: "GitHub Actions").
+name: coverage
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - run: go vet ./...
+
+      # make unit:        go test -coverpkg=./... -coverprofile=.cover/unit.out ./...
+      # make integration: go build -cover, run the server with GOCOVERDIR, drive it with curl
+      # make coverage:    go tool gostanbul -profile ... -coverdir ... -exclude '*_string.go'
+      - run: make coverage
+
+      - name: Coverage summary
+        run: |
+          jq -r '
+            "### Coverage: \(.total.statements.pct * 100 | floor / 100)% of statements",
+            "",
+            "| Package | Statements | Functions | Lines |",
+            "|---|---|---|---|",
+            (.packages[] | "| `\(.path)` | \(.total.statements.covered)/\(.total.statements.total) | \(.total.functions.covered)/\(.total.functions.total) | \(.total.lines.covered)/\(.total.lines.total) |")
+          ' coverage/summary.json >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: coverage
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: report
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
