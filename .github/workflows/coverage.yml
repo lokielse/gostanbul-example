@@ -43,6 +43,25 @@ jobs:
             (.packages[] | "| `\(.path)` | \(.total.statements.covered)/\(.total.statements.total) | \(.total.functions.covered)/\(.total.functions.total) | \(.total.lines.covered)/\(.total.lines.total) |")
           ' coverage/summary.json >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Add Google Tag Manager to the live demo
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: python
+        run: |
+          from pathlib import Path
+
+          snippet = """<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-MCCBTLGX"></script>
+          <script>
+            window.dataLayer = window.dataLayer || [];
+            function gtag(){dataLayer.push(arguments);}
+            gtag('js', new Date());
+          </script>
+          """
+          for page in Path("coverage").rglob("*.html"):
+              html = page.read_text(encoding="utf-8")
+              if "</head>" not in html:
+                  raise ValueError(f"Missing </head> in {page}")
+              page.write_text(html.replace("</head>", snippet + "</head>", 1), encoding="utf-8")
+
       - uses: actions/upload-pages-artifact@v5
         with:
           path: coverage
